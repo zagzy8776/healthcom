@@ -61,6 +61,14 @@ function App() {
   const [showProfile, setShowProfile] = useState(false);
   const [profileName, setProfileName] = useState('');
   const [profileBio, setProfileBio] = useState('');
+  const [showMessages, setShowMessages] = useState(false);
+  const [showNotifications, setShowNotifications] = useState(false);
+  const [conversations, setConversations] = useState([]);
+  const [activeConversation, setActiveConversation] = useState(null);
+  const [messageRows, setMessageRows] = useState([]);
+  const [messageDraft, setMessageDraft] = useState('');
+  const [notificationRows, setNotificationRows] = useState([]);
+  const [messageLoading, setMessageLoading] = useState(false);
 
   useEffect(() => { localStorage.setItem('hc_posts', JSON.stringify(posts)); }, [posts]);
   useEffect(() => { localStorage.setItem('hc_joined', JSON.stringify(joined)); }, [joined]);
@@ -236,6 +244,35 @@ function App() {
     setShowAuth(false); notify(authMode === 'signup' ? 'Check your email to confirm your account.' : 'Welcome back to HealthCom.');
   };
 
+  const openInbox = () => { if(!user){setShowAuth(true);return notify('Sign in to use private messages.');} setShowMessages(true);setShowMobileMenu(false); };
+  const startConversation = async () => {
+    if(!user||!supabase)return;
+    const handle=window.prompt('Enter the exact username of the member you want to message (without @):');
+    if(!handle?.trim())return;
+    const {data:person,error:lookupError}=await supabase.from('profiles').select('id,full_name,username').eq('username',handle.trim().replace(/^@/,'')).maybeSingle();
+    if(lookupError||!person)return notify('That username was not found.');
+    if(person.id===user.id)return notify('You cannot start a conversation with yourself.');
+    const {data:thread,error}=await supabase.from('conversations').insert({created_by:user.id,is_group:false}).select('id,title,is_group,updated_at').single();
+    if(error)return notify(error.message);
+    const {error:memberError}=await supabase.from('conversation_members').insert([{conversation_id:thread.id,user_id:user.id},{conversation_id:thread.id,user_id:person.id}]);
+    if(memberError)return notify(memberError.message);
+    const next={...thread,label:person.full_name||person.username||'Member'};
+    setConversations(current=>[next,...current]);setActiveConversation(next);
+  };
+  const sendMessage = async event => {
+    event.preventDefault();
+    if(!messageDraft.trim()||!activeConversation||!user||!supabase)return;
+    const body=messageDraft.trim();
+    const {data,error}=await supabase.from('messages').insert({conversation_id:activeConversation.id,sender_id:user.id,body}).select('id,sender_id,body,created_at').single();
+    if(error)return notify(error.message);
+    setMessageRows(current=>current.some(x=>x.id===data.id)?current:[...current,data]);setMessageDraft('');
+  };
+  const openAlerts = async () => {
+    if(!user){setShowAuth(true);return notify('Sign in to view notifications.');}
+    setShowNotifications(true);setShowMobileMenu(false);
+    const unread=notificationRows.filter(n=>!n.read_at).map(n=>n.id);
+    if(unread.length&&supabase){await supabase.from('notifications').update({read_at:new Date().toISOString()}).in('id',unread);setNotificationRows(current=>current.map(n=>({...n,read_at:n.read_at||new Date().toISOString()})));}
+  };
   const signOut = async () => { if (supabase) await supabase.auth.signOut(); setUser(null); setShowProfile(false); notify('You have signed out.'); };
   const saveProfile = async event => { event.preventDefault(); if (!user || !supabase) return notify('Connect and sign in to edit your profile.'); const name=profileName.trim(); if (name.length<2) return notify('Please enter a name with at least two characters.'); const {error}=await supabase.from('profiles').update({full_name:name,bio:profileBio.trim()}).eq('id',user.id); if(error) return notify(error.message); await supabase.auth.updateUser({data:{full_name:name}}); setProfile(current=>({...current,full_name:name,bio:profileBio.trim()})); setShowProfile(false); notify('Your profile has been updated.'); };
   const goHome = () => { setSelectedCommunity(null); setFeedMode('Worldwide'); setActiveNav('Home'); setShowMobileMenu(false); };
@@ -248,7 +285,7 @@ function App() {
         <button className="brand" onClick={goHome}><span className="brand-mark"><HeartPulse size={23}/></span><span>Health<span>Com</span></span></button>
         <label className="searchbox"><Search size={18}/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Search communities, topics and people"/><kbd>⌘ K</kbd></label>
         <div className="top-actions">
-          <button className="icon-btn notification-btn" onClick={()=>notify('You’re all caught up!')} aria-label="Notifications"><Bell size={19}/><i/></button>
+          <button className="icon-btn notification-btn" onClick={openAlerts} aria-label="Notifications"><Bell size={19}/><i/></button>
           {user ? <button className="user-chip" onClick={()=>setShowProfile(true)}><span className="avatar small">{(user.user_metadata?.full_name || user.email || 'U').slice(0,1).toUpperCase()}</span><span>{user.user_metadata?.full_name || 'Account'}</span><LogOut size={15}/></button> : <button className="btn btn-primary sign-in" onClick={()=>setShowAuth(true)}>Log in <span className="login-extra">/ Sign up</span></button>}
         </div>
       </div>
@@ -261,8 +298,8 @@ function App() {
           <button className={'nav-link '+(activeNav==='Communities'?'active':'')} onClick={()=>{setSelectedCommunity(null);setActiveNav('Communities')}}><Users size={19}/> Communities</button>
           <button className="nav-link" onClick={()=>setShowComposer(true)}><Plus size={19}/> Create a post</button>
           <button className={'nav-link '+(activeNav==='Saved'?'active':'')} onClick={()=>{setActiveNav('Saved');setSelectedCommunity(null);setShowMobileMenu(false)}}><Bookmark size={19}/> Saved posts</button>
-          <button className="nav-link" onClick={()=>notify('Notifications will appear here when the live notification service is connected.')}><Bell size={19}/> Notifications</button>
-          <button className="nav-link" onClick={()=>notify('Private messaging is in the next interface release.')}><MessageCircle size={19}/> Messages <span className="soon">Soon</span></button>
+          <button className="nav-link" onClick={openAlerts}><Bell size={19}/> Notifications</button>
+          <button className="nav-link" onClick={openInbox}><MessageCircle size={19}/> Messages <span className="soon">Soon</span></button>
         </div>
         <div className="sidebar-heading"><span>YOUR COMMUNITIES</span><button onClick={()=>setActiveNav('Communities')} aria-label="Add community"><Plus size={16}/></button></div>
         <div className="joined-list">
@@ -307,7 +344,11 @@ function App() {
       </aside>
     </div>
 
-    <nav className="mobile-nav"><button onClick={goHome} className={activeNav==='Home'?'active':''}><Home/><span>Home</span></button><button onClick={()=>{setActiveNav('Communities');setSelectedCommunity(null)}} className={activeNav==='Communities'?'active':''}><Users/><span>Groups</span></button><button className="mobile-create" onClick={()=>setShowComposer(true)}><Plus/><span>Create</span></button><button onClick={()=>notify('Messages are coming soon.')}><MessageCircle/><span>Messages</span></button><button onClick={()=>user?setShowProfile(true):setShowAuth(true)}><UserRound/><span>Profile</span></button></nav>
+    <nav className="mobile-nav"><button onClick={goHome} className={activeNav==='Home'?'active':''}><Home/><span>Home</span></button><button onClick={()=>{setActiveNav('Communities');setSelectedCommunity(null)}} className={activeNav==='Communities'?'active':''}><Users/><span>Groups</span></button><button className="mobile-create" onClick={()=>setShowComposer(true)}><Plus/><span>Create</span></button><button onClick={openInbox}><MessageCircle/><span>Messages</span></button><button onClick={()=>user?setShowProfile(true):setShowAuth(true)}><UserRound/><span>Profile</span></button></nav>
+
+    {showMessages && <div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setShowMessages(false)}}><section className="modal inbox-modal"><div className="modal-header"><div><span className="section-kicker">PRIVATE CONVERSATIONS</span><h2>Messages</h2><p>Chat privately with other HealthCom members.</p></div><div className="modal-footer"><button className="btn btn-outline" onClick={startConversation}>New message</button><button className="icon-btn" onClick={()=>setShowMessages(false)}><X/></button></div></div><div className="inbox-layout"><div className="conversation-list">{conversations.length?conversations.map(thread=><button key={thread.id} className={'conversation-item '+(activeConversation?.id===thread.id?'selected':'')} onClick={()=>setActiveConversation(thread)}><strong>{thread.label}</strong><small>Open conversation</small></button>):<p className="empty-inbox">No conversations yet. Start a new message by username.</p>}</div><div className="chat-pane">{activeConversation?<><div className="chat-heading"><strong>{activeConversation.label}</strong><small>Private conversation</small></div><div className="chat-messages">{messageLoading&&<p className="muted">Loading messages…</p>}{messageRows.map(msg=><div key={msg.id} className={'chat-bubble '+(msg.sender_id===user?.id?'mine':'theirs')}><span>{msg.body}</span><small>{new Date(msg.created_at).toLocaleString()}</small></div>)}</div><form className="chat-compose" onSubmit={sendMessage}><input value={messageDraft} onChange={e=>setMessageDraft(e.target.value)} placeholder="Write a message…" maxLength={5000}/><button className="btn btn-primary" type="submit"><Send size={16}/></button></form></>:<div className="chat-placeholder"><MessageCircle size={28}/><strong>Select a conversation</strong><span>Choose a chat or start a new one.</span></div>}</div></div></section></div>}
+
+    {showNotifications && <div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setShowNotifications(false)}}><section className="modal auth-modal"><div className="modal-header"><div><span className="section-kicker">YOUR ACTIVITY</span><h2>Notifications</h2><p>Updates about your posts and messages.</p></div><button className="icon-btn" onClick={()=>setShowNotifications(false)}><X/></button></div><div className="notification-list">{notificationRows.length?notificationRows.map(n=><article className="notification-item" key={n.id}><span className="notification-dot">{n.kind==='message'?'✉':'•'}</span><div><strong>{n.title}</strong><p>{n.body}</p><small>{new Date(n.created_at).toLocaleString()}</small></div></article>):<div className="empty-state"><div>🔔</div><h3>You’re all caught up</h3><p>New activity will show here.</p></div>}</div></section></div>}
 
     {showComposer && <div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setShowComposer(false)}}><section className="modal"><div className="modal-header"><div><span className="section-kicker">START A CONVERSATION</span><h2>Create a post</h2></div><button className="icon-btn" onClick={()=>setShowComposer(false)}><X/></button></div><form onSubmit={createPost}><label>Community<select value={postCommunity} onChange={e=>setPostCommunity(e.target.value)}>{communitySeed.map(c=><option value={c.id} key={c.id}>{c.icon} {c.name}</option>)}</select></label><label>Post title<input value={postTitle} onChange={e=>setPostTitle(e.target.value)} placeholder="What would you like to talk about?" maxLength={180} required/></label><label>Your message<textarea value={postBody} onChange={e=>setPostBody(e.target.value)} placeholder="Share a question, helpful tip or personal experience..." rows={5} required/></label><div className="composer-safety"><ShieldCheck size={16}/> Please avoid sharing private medical details or presenting personal experiences as medical advice.</div><div className="modal-footer"><button type="button" className="btn btn-outline" onClick={()=>setShowComposer(false)}>Cancel</button><button className="btn btn-primary" type="submit">Publish post <Send size={16}/></button></div></form></section></div>}
 
