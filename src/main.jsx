@@ -58,6 +58,9 @@ function App() {
   const [comments, setComments] = useState({});
   const [loadingFeed, setLoadingFeed] = useState(false);
   const [profile, setProfile] = useState(null);
+  const [showProfile, setShowProfile] = useState(false);
+  const [profileName, setProfileName] = useState('');
+  const [profileBio, setProfileBio] = useState('');
 
   useEffect(() => { localStorage.setItem('hc_posts', JSON.stringify(posts)); }, [posts]);
   useEffect(() => { localStorage.setItem('hc_joined', JSON.stringify(joined)); }, [joined]);
@@ -114,7 +117,7 @@ function App() {
 
   useEffect(() => {
     if (!supabase || !user) { setProfile(null); return; }
-    supabase.from('profiles').select('*').eq('id',user.id).maybeSingle().then(({data})=>setProfile(data||null));
+    supabase.from('profiles').select('*').eq('id',user.id).maybeSingle().then(({data})=>{setProfile(data||null);setProfileName(data?.full_name||user.user_metadata?.full_name||'');setProfileBio(data?.bio||'');});
     supabase.from('community_members').select('community_id').eq('user_id',user.id).then(({data})=>{
       if (data) setJoined(data.map(row=>row.community_id));
     });
@@ -233,7 +236,8 @@ function App() {
     setShowAuth(false); notify(authMode === 'signup' ? 'Check your email to confirm your account.' : 'Welcome back to HealthCom.');
   };
 
-  const signOut = async () => { if (supabase) await supabase.auth.signOut(); setUser(null); notify('You have signed out.'); };
+  const signOut = async () => { if (supabase) await supabase.auth.signOut(); setUser(null); setShowProfile(false); notify('You have signed out.'); };
+  const saveProfile = async event => { event.preventDefault(); if (!user || !supabase) return notify('Connect and sign in to edit your profile.'); const name=profileName.trim(); if (name.length<2) return notify('Please enter a name with at least two characters.'); const {error}=await supabase.from('profiles').update({full_name:name,bio:profileBio.trim()}).eq('id',user.id); if(error) return notify(error.message); await supabase.auth.updateUser({data:{full_name:name}}); setProfile(current=>({...current,full_name:name,bio:profileBio.trim()})); setShowProfile(false); notify('Your profile has been updated.'); };
   const goHome = () => { setSelectedCommunity(null); setFeedMode('Worldwide'); setActiveNav('Home'); setShowMobileMenu(false); };
   const chooseCommunity = c => { setSelectedCommunity(c); setActiveNav('Communities'); setShowMobileMenu(false); };
 
@@ -245,7 +249,7 @@ function App() {
         <label className="searchbox"><Search size={18}/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Search communities, topics and people"/><kbd>⌘ K</kbd></label>
         <div className="top-actions">
           <button className="icon-btn notification-btn" onClick={()=>notify('You’re all caught up!')} aria-label="Notifications"><Bell size={19}/><i/></button>
-          {user ? <button className="user-chip" onClick={signOut}><span className="avatar small">{(user.user_metadata?.full_name || user.email || 'U').slice(0,1).toUpperCase()}</span><span>{user.user_metadata?.full_name || 'Account'}</span><LogOut size={15}/></button> : <button className="btn btn-primary sign-in" onClick={()=>setShowAuth(true)}>Log in <span className="login-extra">/ Sign up</span></button>}
+          {user ? <button className="user-chip" onClick={()=>setShowProfile(true)}><span className="avatar small">{(user.user_metadata?.full_name || user.email || 'U').slice(0,1).toUpperCase()}</span><span>{user.user_metadata?.full_name || 'Account'}</span><LogOut size={15}/></button> : <button className="btn btn-primary sign-in" onClick={()=>setShowAuth(true)}>Log in <span className="login-extra">/ Sign up</span></button>}
         </div>
       </div>
     </header>
@@ -303,9 +307,11 @@ function App() {
       </aside>
     </div>
 
-    <nav className="mobile-nav"><button onClick={goHome} className={activeNav==='Home'?'active':''}><Home/><span>Home</span></button><button onClick={()=>{setActiveNav('Communities');setSelectedCommunity(null)}} className={activeNav==='Communities'?'active':''}><Users/><span>Groups</span></button><button className="mobile-create" onClick={()=>setShowComposer(true)}><Plus/><span>Create</span></button><button onClick={()=>notify('Messages are coming soon.')}><MessageCircle/><span>Messages</span></button><button onClick={()=>setShowAuth(true)}><UserRound/><span>Profile</span></button></nav>
+    <nav className="mobile-nav"><button onClick={goHome} className={activeNav==='Home'?'active':''}><Home/><span>Home</span></button><button onClick={()=>{setActiveNav('Communities');setSelectedCommunity(null)}} className={activeNav==='Communities'?'active':''}><Users/><span>Groups</span></button><button className="mobile-create" onClick={()=>setShowComposer(true)}><Plus/><span>Create</span></button><button onClick={()=>notify('Messages are coming soon.')}><MessageCircle/><span>Messages</span></button><button onClick={()=>user?setShowProfile(true):setShowAuth(true)}><UserRound/><span>Profile</span></button></nav>
 
     {showComposer && <div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setShowComposer(false)}}><section className="modal"><div className="modal-header"><div><span className="section-kicker">START A CONVERSATION</span><h2>Create a post</h2></div><button className="icon-btn" onClick={()=>setShowComposer(false)}><X/></button></div><form onSubmit={createPost}><label>Community<select value={postCommunity} onChange={e=>setPostCommunity(e.target.value)}>{communitySeed.map(c=><option value={c.id} key={c.id}>{c.icon} {c.name}</option>)}</select></label><label>Post title<input value={postTitle} onChange={e=>setPostTitle(e.target.value)} placeholder="What would you like to talk about?" maxLength={180} required/></label><label>Your message<textarea value={postBody} onChange={e=>setPostBody(e.target.value)} placeholder="Share a question, helpful tip or personal experience..." rows={5} required/></label><div className="composer-safety"><ShieldCheck size={16}/> Please avoid sharing private medical details or presenting personal experiences as medical advice.</div><div className="modal-footer"><button type="button" className="btn btn-outline" onClick={()=>setShowComposer(false)}>Cancel</button><button className="btn btn-primary" type="submit">Publish post <Send size={16}/></button></div></form></section></div>}
+
+    {showProfile && user && <div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setShowProfile(false)}}><section className="modal auth-modal"><div className="modal-header"><div><span className="section-kicker">YOUR HEALTHCOM ACCOUNT</span><h2>Your profile</h2><p>Choose what other community members see about you.</p></div><button className="icon-btn" onClick={()=>setShowProfile(false)}><X/></button></div><form onSubmit={saveProfile}><label>Display name<input value={profileName} onChange={e=>setProfileName(e.target.value)} maxLength={80} required/></label><label>About you<textarea value={profileBio} onChange={e=>setProfileBio(e.target.value)} maxLength={280} rows={4} placeholder="A little about your interests (avoid private health details)."/></label><div className="modal-footer"><button type="button" className="btn btn-outline" onClick={signOut}><LogOut size={15}/> Sign out</button><button className="btn btn-primary" type="submit">Save profile</button></div></form></section></div>}
 
     {showAuth && <div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setShowAuth(false)}}><section className="modal auth-modal"><div className="modal-header"><div><span className="section-kicker">WELCOME TO HEALTHCOM</span><h2>{authMode==='signup'?'Join the community':'Welcome back'}</h2><p>{isSupabaseConfigured?'Use your account to join conversations worldwide.':'Demo preview is open. Connect Supabase to enable secure accounts.'}</p></div><button className="icon-btn" onClick={()=>setShowAuth(false)}><X/></button></div><form onSubmit={submitAuth}>{authMode==='signup'&&<label>Your name<input value={authName} onChange={e=>setAuthName(e.target.value)} placeholder="Full name"/></label>}<label>Email address<input type="email" value={authEmail} onChange={e=>setAuthEmail(e.target.value)} placeholder="you@example.com" required/></label><label>Password<input type="password" value={authPassword} onChange={e=>setAuthPassword(e.target.value)} placeholder="At least 8 characters" minLength={8} required/></label><button className="btn btn-primary full-width" type="submit">{authMode==='signup'?'Create free account':'Log in'} <LogIn size={16}/></button></form><p className="auth-switch">{authMode==='signup'?'Already a member?':'New to HealthCom?'} <button onClick={()=>setAuthMode(authMode==='signup'?'login':'signup')}>{authMode==='signup'?'Log in':'Create an account'}</button></p></section></div>}
 
