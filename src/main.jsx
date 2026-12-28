@@ -351,7 +351,7 @@ function App() {
     if(person.id===user.id)return notify('You cannot start a conversation with yourself.');
     const {data:thread,error}=await supabase.from('conversations').insert({created_by:user.id,is_group:false}).select('id,title,is_group,updated_at').single();
     if(error)return notify(error.message);
-    const {error:memberError}=await supabase.from('conversation_members').insert([{conversation_id:thread.id,user_id:user.id},{conversation_id:thread.id,user_id:person.id}]);
+    const {error:memberError}=await supabase.from('conversation_members').insert({conversation_id:thread.id,user_id:person.id});
     if(memberError)return notify(memberError.message);
     const next={...thread,label:person.full_name||person.username||'Member'};
     setConversations(current=>[next,...current]);setActiveConversation(next);
