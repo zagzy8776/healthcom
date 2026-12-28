@@ -1,0 +1,11 @@
+{
+  "name": "HealthCom — Your Health. Your Community.",
+  "short_name": "HealthCom",
+  "description": "A worldwide community for health, food, water, fitness and wellbeing.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f6f9f7",
+  "theme_color": "#087e70",
+  "icons": []
+}
