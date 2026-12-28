@@ -44,3 +44,6 @@
 .moderation-actions{display:flex;gap:6px;flex:none}.moderation-actions .btn{font-size:10px;padding:8px 9px}
 .modal button:disabled{opacity:.6;cursor:wait}
 @media(max-width:600px){.moderation-item{align-items:flex-start;flex-direction:column}.moderation-actions{width:100%}.moderation-actions .btn{flex:1}}
+
+.comment-report{justify-self:start;border:0;background:transparent;color:#9a8277;font-size:9px;padding:2px 0}
+.comment-report:hover{color:#b75b42;text-decoration:underline}
