@@ -85,21 +85,46 @@ alter table public.moderation_actions enable row level security;
 
 create policy "Users can read their own role" on public.user_roles for select using (auth.uid()=user_id);
 create policy "Users read their notifications" on public.notifications for select using (auth.uid()=recipient_id);
+create policy "Moderators review reports" on public.reports for select
+using (public.has_healthcom_role(auth.uid(),array['admin','moderator']));
+create policy "Moderators update reports" on public.reports for update
+using (public.has_healthcom_role(auth.uid(),array['admin','moderator']))
+with check (public.has_healthcom_role(auth.uid(),array['admin','moderator']));
+create policy "Admins manage roles" on public.user_roles for all
+using (public.has_healthcom_role(auth.uid(),array['admin']))
+with check (public.has_healthcom_role(auth.uid(),array['admin']));
+create policy "Admins and moderators review expert applications" on public.expert_applications for select
+using (public.has_healthcom_role(auth.uid(),array['admin','moderator']));
+create policy "Admins and moderators update expert applications" on public.expert_applications for update
+using (public.has_healthcom_role(auth.uid(),array['admin','moderator']))
+with check (public.has_healthcom_role(auth.uid(),array['admin','moderator']));
+create policy "Moderators manage moderation actions" on public.moderation_actions for insert
+with check (auth.uid()=moderator_id and public.has_healthcom_role(auth.uid(),array['admin','moderator']));
+create policy "Admins and moderators read moderation actions" on public.moderation_actions for select
+using (public.has_healthcom_role(auth.uid(),array['admin','moderator']));
 create policy "Users update their notifications" on public.notifications for update using (auth.uid()=recipient_id) with check (auth.uid()=recipient_id);
 
+create or replace function public.is_conversation_member(target_conversation uuid, target_user uuid)
+returns boolean language sql stable security definer set search_path=public
+as $ select exists(select 1 from public.conversation_members where conversation_id=target_conversation and user_id=target_user); $;
+
+create or replace function public.has_healthcom_role(target_user uuid, allowed_roles text[])
+returns boolean language sql stable security definer set search_path=public
+as $ select exists(select 1 from public.user_roles where user_id=target_user and role=any(allowed_roles)); $;
+
 create policy "Members can read conversations" on public.conversations for select
-using (exists(select 1 from public.conversation_members cm where cm.conversation_id=id and cm.user_id=auth.uid()));
+using (public.is_conversation_member(id,auth.uid()));
 create policy "Authenticated users create conversations" on public.conversations for insert
 with check (auth.uid()=created_by);
 create policy "Members can read conversation membership" on public.conversation_members for select
-using (exists(select 1 from public.conversation_members own where own.conversation_id=conversation_id and own.user_id=auth.uid()));
+using (public.is_conversation_member(conversation_id,auth.uid()));
 create policy "Conversation creator adds members" on public.conversation_members for insert
 with check (exists(select 1 from public.conversations c where c.id=conversation_id and c.created_by=auth.uid()) or user_id=auth.uid());
 create policy "Members can leave conversations" on public.conversation_members for delete using (auth.uid()=user_id);
 create policy "Members read messages" on public.messages for select
-using (exists(select 1 from public.conversation_members cm where cm.conversation_id=messages.conversation_id and cm.user_id=auth.uid()));
+using (public.is_conversation_member(conversation_id,auth.uid()));
 create policy "Members send messages" on public.messages for insert
-with check (auth.uid()=sender_id and exists(select 1 from public.conversation_members cm where cm.conversation_id=messages.conversation_id and cm.user_id=auth.uid()));
+with check (auth.uid()=sender_id and public.is_conversation_member(conversation_id,auth.uid()));
 
 create policy "Users submit own expert application" on public.expert_applications for insert with check (auth.uid()=user_id);
 create policy "Users read own expert application" on public.expert_applications for select using (auth.uid()=user_id);
