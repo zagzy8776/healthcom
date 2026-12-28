@@ -15,7 +15,7 @@ HealthCom is a worldwide social community for conversations about healthy food, 
 - Initial PostgreSQL schema with row-level security policies.
 - Mobile navigation and responsive layouts.
 
-> The current UI can run in demo mode without a backend. Demo posts and interactions are stored in the current browser's local storage. Real multi-user publishing requires Supabase configuration and the SQL migration below.
+> The UI runs in demo mode without a backend. Demo posts and interactions are stored in the current browser's local storage. Real multi-user features require Supabase configuration and both SQL migrations below. The PWA can be installed from a supported browser; native iOS/Android apps are not included yet.
 
 ## Run locally
 
@@ -39,7 +39,7 @@ VITE_SUPABASE_URL=https://YOUR_PROJECT.supabase.co
 VITE_SUPABASE_ANON_KEY=YOUR_SUPABASE_ANON_KEY
 ```
 
-4. In the Supabase SQL Editor, run `supabase/migrations/001_initial_schema.sql`.
+4. In the Supabase SQL Editor, run `supabase/migrations/001_initial_schema.sql`, then `supabase/migrations/002_messaging_notifications_moderation.sql`.
 5. In Supabase Authentication settings, configure your site URL and allowed redirect URLs.
 6. Restart the Vite dev server.
 
@@ -84,12 +84,19 @@ healthcom/
 - [x] Community discovery and membership UI
 - [x] Post creation, voting, saves and search in demo mode
 - [x] Supabase client configuration and initial RLS schema
-- [ ] Connect feed, comments, votes and membership to Supabase
-- [ ] Profile editing, follow graph and notifications
-- [ ] Moderation dashboard, report review and expert verification
-- [ ] Media storage, rate limiting, anti-spam and audit logging
-- [ ] Automated tests, CI and production deployment
-- [ ] React Native mobile application
+- [x] Supabase-backed feed, comments, votes, saves and community membership
+- [x] Database foundation for private messages and notifications
+- [x] Database foundation for expert applications and moderation
+- [x] Private image storage bucket and owner-folder policies
+- [x] Installable PWA manifest and app-shell service worker
+- [x] GitHub Actions production-build workflow
+- [ ] Finish messaging and notification user interfaces
+- [ ] Profile editing, follow graph UI and health-professional verification flow
+- [ ] Admin moderation dashboard and content reporting UI
+- [ ] Media upload interface, rate limiting, anti-spam and audit logging
+- [ ] Automated unit / integration / security tests
+- [ ] Configure Supabase secrets and deploy production website
+- [ ] React Native mobile application and app-store release
 
 ## Health and safety
 
