@@ -128,7 +128,8 @@ function App() {
 
   const filteredPosts = useMemo(() => {
     let result = [...posts];
-    if (selectedCommunity) result = result.filter(p => p.communityId === selectedCommunity.id);
+    if (activeNav === 'Saved') result = result.filter(p => saved.includes(p.id));
+    else if (selectedCommunity) result = result.filter(p => p.communityId === selectedCommunity.id);
     else if (feedMode === 'Following') result = result.filter(p => joined.includes(p.communityId));
     else if (feedMode === 'Popular') result.sort((a,b) => b.votes - a.votes);
     if (query.trim()) {
@@ -136,9 +137,11 @@ function App() {
       result = result.filter(p => [p.title,p.body,p.author,p.community].some(v => v.toLowerCase().includes(q)));
     }
     return result;
-  }, [posts, selectedCommunity, feedMode, joined, query]);
+  }, [posts, selectedCommunity, feedMode, joined, query, activeNav, saved]);
 
   const notify = message => setToast(message);
+  useEffect(() => { const onKeyDown = event => { if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') { event.preventDefault(); document.querySelector('.searchbox input')?.focus(); } if (event.key === 'Escape') { setShowComposer(false); setShowAuth(false); setShowMobileMenu(false); setCommentingOn(null); } }; window.addEventListener('keydown',onKeyDown); return () => window.removeEventListener('keydown',onKeyDown); }, []);
+  const reportPost = async postId => { if (!user) { setShowAuth(true); return notify('Sign in to report a post.'); } const reason = window.prompt('Tell us why you are reporting this post:'); if (!reason || reason.trim().length < 3) return; const {error} = await supabase.from('reports').insert({reporter_id:user.id,post_id:postId,reason:reason.trim()}); if (error) return notify(error.message); notify('Thank you. Your report has been sent to the moderation team.'); };
   const toggleJoin = async id => {
     const community = communitySeed.find(c => c.id === id);
     const alreadyJoined = joined.includes(id);
@@ -253,8 +256,9 @@ function App() {
           <button className={'nav-link '+(activeNav==='Home'?'active':'')} onClick={goHome}><Home size={19}/> Home feed</button>
           <button className={'nav-link '+(activeNav==='Communities'?'active':'')} onClick={()=>{setSelectedCommunity(null);setActiveNav('Communities')}}><Users size={19}/> Communities</button>
           <button className="nav-link" onClick={()=>setShowComposer(true)}><Plus size={19}/> Create a post</button>
-          <button className="nav-link" onClick={()=>notify('Direct messages are coming in a future release.')}><MessageCircle size={19}/> Messages <span className="soon">Soon</span></button>
-          <button className="nav-link" onClick={()=>notify('You’re all caught up!')}><Bell size={19}/> Notifications</button>
+          <button className={'nav-link '+(activeNav==='Saved'?'active':'')} onClick={()=>{setActiveNav('Saved');setSelectedCommunity(null);setShowMobileMenu(false)}}><Bookmark size={19}/> Saved posts</button>
+          <button className="nav-link" onClick={()=>notify('Notifications will appear here when the live notification service is connected.')}><Bell size={19}/> Notifications</button>
+          <button className="nav-link" onClick={()=>notify('Private messaging is in the next interface release.')}><MessageCircle size={19}/> Messages <span className="soon">Soon</span></button>
         </div>
         <div className="sidebar-heading"><span>YOUR COMMUNITIES</span><button onClick={()=>setActiveNav('Communities')} aria-label="Add community"><Plus size={16}/></button></div>
         <div className="joined-list">
@@ -270,18 +274,18 @@ function App() {
           <div className="hero-art"><div className="orbit orbit-one"/><div className="orbit orbit-two"/><div className="hero-heart"><HeartPulse size={62}/></div><span className="float-bubble bubble-one">🥗</span><span className="float-bubble bubble-two">💧</span><span className="float-bubble bubble-three">🌿</span><span className="float-bubble bubble-four">💚</span></div>
         </section>
 
-        <div className="feed-heading"><div><div className="section-kicker">THE COMMUNITY</div><h2>{selectedCommunity ? selectedCommunity.name : activeNav==='Communities' ? 'Find your people' : 'Your worldwide feed'}</h2><p>{selectedCommunity ? selectedCommunity.description : 'Fresh conversations from health communities around the world.'}</p></div>{selectedCommunity && <button className="btn btn-outline" onClick={()=>setSelectedCommunity(null)}>Clear filter <X size={15}/></button>}</div>
+        <div className="feed-heading"><div><div className="section-kicker">THE COMMUNITY</div><h2>{selectedCommunity ? selectedCommunity.name : activeNav==='Communities' ? 'Find your people' : activeNav==='Saved' ? 'Saved posts' : 'Your worldwide feed'}</h2><p>{selectedCommunity ? selectedCommunity.description : activeNav==='Saved' ? 'Conversations you bookmarked to come back to.' : 'Fresh conversations from health communities around the world.'}</p></div>{selectedCommunity && <button className="btn btn-outline" onClick={()=>setSelectedCommunity(null)}>Clear filter <X size={15}/></button>}</div>
 
-        {activeNav==='Communities' && !selectedCommunity && <section className="community-grid">{communitySeed.map(c=><article className="community-card" key={c.id}><div className={'community-card-icon '+c.color}>{c.icon}</div><h3>{c.name}</h3><p>{c.description}</p><div className="community-card-foot"><span>{c.members} members</span><button className={'btn '+(joined.includes(c.id)?'btn-joined':'btn-outline')} onClick={()=>toggleJoin(c.id)}>{joined.includes(c.id)?'Joined':'Join community'}</button></div></article>)}</section>}
+        {activeNav==='Communities' && !selectedCommunity && <section className="community-grid">{communitySeed.filter(c=>!query.trim() || (c.name+' '+c.description).toLowerCase().includes(query.toLowerCase())).map(c=><article className="community-card" key={c.id}><div className={'community-card-icon '+c.color}>{c.icon}</div><h3>{c.name}</h3><p>{c.description}</p><div className="community-card-foot"><span>{c.members} members</span><button className={'btn '+(joined.includes(c.id)?'btn-joined':'btn-outline')} onClick={()=>toggleJoin(c.id)}>{joined.includes(c.id)?'Joined':'Join community'}</button></div></article>)}</section>}
 
-        <div className="feed-controls"><div className="feed-tabs"><button className={feedMode==='Worldwide'?'active':''} onClick={()=>{setFeedMode('Worldwide');setSelectedCommunity(null)}}><Globe2 size={15}/> Worldwide</button><button className={feedMode==='Following'?'active':''} onClick={()=>{setFeedMode('Following');setSelectedCommunity(null)}}><Users size={15}/> Following</button><button className={feedMode==='Popular'?'active':''} onClick={()=>{setFeedMode('Popular');setSelectedCommunity(null)}}><Sparkles size={15}/> Popular</button></div><button className="btn btn-primary create-btn" onClick={()=>setShowComposer(true)}><Plus size={17}/> Create post</button></div>
+        {activeNav!=='Communities' && activeNav!=='Saved' && <div className="feed-controls"><div className="feed-tabs"><button className={feedMode==='Worldwide'?'active':''} onClick={()=>{setFeedMode('Worldwide');setSelectedCommunity(null)}}><Globe2 size={15}/> Worldwide</button><button className={feedMode==='Following'?'active':''} onClick={()=>{setFeedMode('Following');setSelectedCommunity(null)}}><Users size={15}/> Following</button><button className={feedMode==='Popular'?'active':''} onClick={()=>{setFeedMode('Popular');setSelectedCommunity(null)}}><Sparkles size={15}/> Popular</button></div><button className="btn btn-primary create-btn" onClick={()=>setShowComposer(true)}><Plus size={17}/> Create post</button></div>}
 
-        <button className="quick-composer" onClick={()=>setShowComposer(true)}><span className="avatar">HC</span><span>Share something helpful with the community...</span><Image size={18}/></button>
+        {activeNav!=='Communities' && <button className="quick-composer" onClick={()=>setShowComposer(true)}><span className="avatar">HC</span><span>Share something helpful with the community...</span><Image size={18}/></button>}
 
         <div className="posts-list">
           {loadingFeed && <div className="loading-feed">Loading community conversations…</div>}
           {filteredPosts.length ? filteredPosts.map(post=><article className="post-card" key={post.id}>
-            <div className="post-top"><div className="avatar">{post.initials}</div><div className="post-author"><strong>{post.author} {post.pinned && <span className="verified"><ShieldCheck size={13}/> Official</span>}</strong><span>{post.handle} · {post.created}</span></div><button className="icon-btn more-btn" onClick={()=>notify('Post options will be available soon.')}><MoreHorizontal size={20}/></button></div>
+            <div className="post-top"><div className="avatar">{post.initials}</div><div className="post-author"><strong>{post.author} {post.pinned && <span className="verified"><ShieldCheck size={13}/> Official</span>}</strong><span>{post.handle} · {post.created}</span></div><button className="icon-btn more-btn" aria-label="Report post" title="Report post" onClick={()=>reportPost(post.id)}><MoreHorizontal size={20}/></button></div>
             <button className="post-community" onClick={()=>chooseCommunity(communitySeed.find(c=>c.id===post.communityId) || communitySeed[0])}>{post.tag} {post.community} <span>· Community</span></button>
             <h3>{post.title}</h3><p className="post-body">{post.body}</p>
             <div className="post-actions"><button className={votes.includes(post.id)?'voted':''} onClick={()=>toggleVote(post.id)}><ArrowBigUp size={19} fill={votes.includes(post.id)?'currentColor':'none'}/><span>{post.votes+(votes.includes(post.id)?1:0)} Helpful</span></button><button onClick={()=>{const next=commentingOn===post.id?null:post.id;setCommentingOn(next);if(next && supabase)loadComments(post.id)}}><MessageSquare size={17}/><span>{post.comments} Comments</span></button><button onClick={()=>{navigator.clipboard?.writeText(window.location.href);notify('Link copied.')}}><Share2 size={17}/><span>Share</span></button><button className={'save-action '+(saved.includes(post.id)?'saved':'')} onClick={()=>toggleSave(post.id)}><Bookmark size={17} fill={saved.includes(post.id)?'currentColor':'none'}/></button></div>
@@ -299,7 +303,7 @@ function App() {
       </aside>
     </div>
 
-    <nav className="mobile-nav"><button onClick={goHome} className={activeNav==='Home'?'active':''}><Home/><span>Home</span></button><button onClick={()=>setActiveNav('Communities')} className={activeNav==='Communities'?'active':''}><Users/><span>Groups</span></button><button className="mobile-create" onClick={()=>setShowComposer(true)}><Plus/><span>Create</span></button><button onClick={()=>notify('Messages are coming soon.')}><MessageCircle/><span>Messages</span></button><button onClick={()=>setShowAuth(true)}><UserRound/><span>Profile</span></button></nav>
+    <nav className="mobile-nav"><button onClick={goHome} className={activeNav==='Home'?'active':''}><Home/><span>Home</span></button><button onClick={()=>{setActiveNav('Communities');setSelectedCommunity(null)}} className={activeNav==='Communities'?'active':''}><Users/><span>Groups</span></button><button className="mobile-create" onClick={()=>setShowComposer(true)}><Plus/><span>Create</span></button><button onClick={()=>notify('Messages are coming soon.')}><MessageCircle/><span>Messages</span></button><button onClick={()=>setShowAuth(true)}><UserRound/><span>Profile</span></button></nav>
 
     {showComposer && <div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setShowComposer(false)}}><section className="modal"><div className="modal-header"><div><span className="section-kicker">START A CONVERSATION</span><h2>Create a post</h2></div><button className="icon-btn" onClick={()=>setShowComposer(false)}><X/></button></div><form onSubmit={createPost}><label>Community<select value={postCommunity} onChange={e=>setPostCommunity(e.target.value)}>{communitySeed.map(c=><option value={c.id} key={c.id}>{c.icon} {c.name}</option>)}</select></label><label>Post title<input value={postTitle} onChange={e=>setPostTitle(e.target.value)} placeholder="What would you like to talk about?" maxLength={180} required/></label><label>Your message<textarea value={postBody} onChange={e=>setPostBody(e.target.value)} placeholder="Share a question, helpful tip or personal experience..." rows={5} required/></label><div className="composer-safety"><ShieldCheck size={16}/> Please avoid sharing private medical details or presenting personal experiences as medical advice.</div><div className="modal-footer"><button type="button" className="btn btn-outline" onClick={()=>setShowComposer(false)}>Cancel</button><button className="btn btn-primary" type="submit">Publish post <Send size={16}/></button></div></form></section></div>}
 
