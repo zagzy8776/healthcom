@@ -25,6 +25,8 @@ Run these SQL files in order in the Supabase SQL Editor:
 1. `supabase/migrations/001_initial_schema.sql`
 2. `supabase/migrations/002_messaging_notifications_moderation.sql`
 3. `supabase/migrations/003_storage_realtime.sql`
+4. `supabase/migrations/004_policy_fixes.sql`
+5. `supabase/migrations/005_security_definer_touch.sql`
 
 Enable Email authentication. Enable Realtime for the `messages` and `notifications` tables if it is not already enabled.
 
