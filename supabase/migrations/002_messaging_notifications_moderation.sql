@@ -119,7 +119,7 @@ with check (auth.uid()=created_by);
 create policy "Members can read conversation membership" on public.conversation_members for select
 using (public.is_conversation_member(conversation_id,auth.uid()));
 create policy "Conversation creator adds members" on public.conversation_members for insert
-with check (exists(select 1 from public.conversations c where c.id=conversation_id and c.created_by=auth.uid()) or user_id=auth.uid());
+with check (exists(select 1 from public.conversations c where c.id=conversation_id and c.created_by=auth.uid()));
 create policy "Members can leave conversations" on public.conversation_members for delete using (auth.uid()=user_id);
 create policy "Members read messages" on public.messages for select
 using (public.is_conversation_member(conversation_id,auth.uid()));
