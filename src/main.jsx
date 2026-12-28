@@ -100,7 +100,7 @@ function App() {
           const person = peopleById[row.author_id] || {};
           const community = communityMap[row.community_id] || communitySeed[0];
           const name = person.full_name || 'HealthCom member';
-          return {id:row.id,author:name,handle:person.username?'@'+person.username:'@member',initials:name.slice(0,2).toUpperCase(),community:community.name,communityId:row.community_id,created:new Date(row.created_at).toLocaleString(),title:row.title,body:row.body,votes:voteCount[row.id]||0,comments:countByPost[row.id]||0,tag:community.icon};
+          return {id:row.id,author:name,handle:person.username?'@'+person.username:'@member',initials:name.slice(0,2).toUpperCase(),community:community.name,communityId:row.community_id,created:new Date(row.created_at).toLocaleString(),title:row.title,body:row.body,votes:Math.max(0,(voteCount[row.id]||0)-((voteRows||[]).some(v=>v.post_id===row.id && v.user_id===user?.id)?1:0)),comments:countByPost[row.id]||0,tag:community.icon};
         });
         setPosts(mapped);
         setVotes((voteRows||[]).filter(v=>v.user_id===user?.id).map(v=>v.post_id));
