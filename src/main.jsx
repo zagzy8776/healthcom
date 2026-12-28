@@ -161,6 +161,55 @@ function App() {
   }, [posts, selectedCommunity, feedMode, joined, query, activeNav, saved]);
 
   const notify = message => setToast(message);
+  useEffect(() => {
+    if (!supabase || !user) { setConversations([]); setNotificationRows([]); setUserRoles([]); setModerationReports([]); setExpertApplications([]); return; }
+    let cancelled=false;
+    const loadInbox=async()=>{
+      const [{data:memberships},{data:alerts},{data:roles}]=await Promise.all([
+        supabase.from('conversation_members').select('conversation_id').eq('user_id',user.id),
+        supabase.from('notifications').select('id,kind,title,body,link,read_at,created_at').eq('user_id',user.id).order('created_at',{ascending:false}).limit(40),
+        supabase.from('user_roles').select('role').eq('user_id',user.id)
+      ]);
+      if(cancelled)return;
+      setNotificationRows(alerts||[]);
+      const rolesList=(roles||[]).map(x=>x.role);
+      setUserRoles(rolesList);
+      if(rolesList.includes('admin')||rolesList.includes('moderator')){
+        const [{data:reports},{data:applications}]=await Promise.all([
+          supabase.from('reports').select('id,post_id,comment_id,reason,status,created_at').in('status',['open','reviewing']).order('created_at',{ascending:false}).limit(100),
+          supabase.from('expert_applications').select('id,user_id,full_name,credentials,registration_number,country,status,created_at').eq('status','pending').order('created_at',{ascending:false}).limit(100)
+        ]);
+        if(!cancelled){setModerationReports(reports||[]);setExpertApplications(applications||[]);}
+      }
+      const ids=[...new Set((memberships||[]).map(x=>x.conversation_id))];
+      if(!ids.length){setConversations([]);return;}
+      const {data:threads}=await supabase.from('conversations').select('id,title,is_group,updated_at').in('id',ids).order('updated_at',{ascending:false});
+      if(cancelled)return;
+      const {data:members}=await supabase.from('conversation_members').select('conversation_id,user_id').in('conversation_id',ids);
+      const otherIds=[...new Set((members||[]).filter(x=>x.user_id!==user.id).map(x=>x.user_id))];
+      const {data:people}=otherIds.length?await supabase.from('profiles').select('id,full_name,username').in('id',otherIds):{data:[]};
+      const byId=Object.fromEntries((people||[]).map(p=>[p.id,p]));
+      setConversations((threads||[]).map(t=>{const other=(members||[]).filter(x=>x.conversation_id===t.id&&x.user_id!==user.id).map(x=>byId[x.user_id]?.full_name||byId[x.user_id]?.username||'HealthCom member');return {...t,label:t.title||other.join(', ')||'Conversation'};}));
+    };
+    loadInbox();
+    const channel=supabase.channel('healthcom-inbox-'+user.id).on('postgres_changes',{event:'*',schema:'public',table:'notifications',filter:'user_id=eq.'+user.id},()=>loadInbox()).subscribe();
+    return ()=>{cancelled=true;supabase.removeChannel(channel);};
+  },[user?.id]);
+
+  useEffect(() => {
+    if(!supabase||!activeConversation||!user)return;
+    let cancelled=false;
+    setMessageRows([]);
+    const load=async()=>{
+      setMessageLoading(true);
+      const {data,error}=await supabase.from('messages').select('id,sender_id,body,created_at').eq('conversation_id',activeConversation.id).order('created_at',{ascending:true}).limit(150);
+      if(!cancelled){if(error)notify(error.message);else setMessageRows(data||[]);setMessageLoading(false);}
+    };
+    load();
+    const channel=supabase.channel('healthcom-chat-'+activeConversation.id).on('postgres_changes',{event:'INSERT',schema:'public',table:'messages',filter:'conversation_id=eq.'+activeConversation.id},payload=>setMessageRows(current=>current.some(x=>x.id===payload.new.id)?current:[...current,payload.new])).subscribe();
+    return ()=>{cancelled=true;supabase.removeChannel(channel);};
+  },[activeConversation?.id,user?.id]);
+
   useEffect(() => { const onKeyDown = event => { if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') { event.preventDefault(); document.querySelector('.searchbox input')?.focus(); } if (event.key === 'Escape') { setShowComposer(false); setShowAuth(false); setShowMobileMenu(false); setCommentingOn(null); } }; window.addEventListener('keydown',onKeyDown); return () => window.removeEventListener('keydown',onKeyDown); }, []);
   const reportPost = async postId => { if (!user) { setShowAuth(true); return notify('Sign in to report a post.'); } const reason = window.prompt('Tell us why you are reporting this post:'); if (!reason || reason.trim().length < 3) return; const {error} = await supabase.from('reports').insert({reporter_id:user.id,post_id:postId,reason:reason.trim()}); if (error) return notify(error.message); notify('Thank you. Your report has been sent to the moderation team.'); };
   const toggleJoin = async id => {
@@ -221,6 +270,7 @@ function App() {
   const createPost = async event => {
     event.preventDefault();
     if (!postTitle.trim() || !postBody.trim()) return notify('Add a title and message before publishing.');
+    if(postImage && (!['image/jpeg','image/png','image/webp','image/gif'].includes(postImage.type)||postImage.size>5*1024*1024)) return notify('Choose a JPG, PNG, WEBP or GIF image up to 5 MB.');
     if (!user && isSupabaseConfigured) return notify('Please sign in to publish a post.');
     const community = communitySeed.find(c => c.id === postCommunity) || communitySeed[0];
     const newPost = {
