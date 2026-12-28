@@ -55,6 +55,9 @@ function App() {
   const [postCommunity, setPostCommunity] = useState('healthy-food');
   const [commentingOn, setCommentingOn] = useState(null);
   const [commentText, setCommentText] = useState('');
+  const [comments, setComments] = useState({});
+  const [loadingFeed, setLoadingFeed] = useState(false);
+  const [profile, setProfile] = useState(null);
 
   useEffect(() => { localStorage.setItem('hc_posts', JSON.stringify(posts)); }, [posts]);
   useEffect(() => { localStorage.setItem('hc_joined', JSON.stringify(joined)); }, [joined]);
@@ -67,6 +70,55 @@ function App() {
     const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => setUser(session?.user ?? null));
     return () => listener.subscription.unsubscribe();
   }, []);
+
+  useEffect(() => {
+    if (!supabase) return;
+    let cancelled = false;
+    const loadRemote = async () => {
+      setLoadingFeed(true);
+      const { data: rows, error } = await supabase.from('posts')
+        .select('id,author_id,community_id,title,body,created_at,profiles:author_id(full_name,username,avatar_url)')
+        .eq('status','published').order('created_at',{ascending:false}).limit(60);
+      if (!cancelled && !error && rows) {
+        const authorIds = [...new Set(rows.map(row => row.author_id))];
+        const { data: people } = authorIds.length
+          ? await supabase.from('profiles').select('id,full_name,username,avatar_url').in('id',authorIds)
+          : { data: [] };
+        const peopleById = Object.fromEntries((people || []).map(person => [person.id,person]));
+        const postIds = rows.map(row => row.id);
+        const [{ data: voteRows }, { data: commentRows }, { data: saveRows }] = await Promise.all([
+          supabase.from('post_votes').select('post_id,user_id').in('post_id',postIds),
+          supabase.from('comments').select('post_id').eq('status','published').in('post_id',postIds),
+          user ? supabase.from('post_saves').select('post_id').eq('user_id',user.id).in('post_id',postIds) : Promise.resolve({data:[]})
+        ]);
+        const countByPost = {};
+        (commentRows || []).forEach(item => countByPost[item.post_id]=(countByPost[item.post_id]||0)+1);
+        const voteCount = {};
+        (voteRows || []).forEach(item => voteCount[item.post_id]=(voteCount[item.post_id]||0)+1);
+        const communityMap = Object.fromEntries(communitySeed.map(c=>[c.id,c]));
+        const mapped = rows.map(row => {
+          const person = peopleById[row.author_id] || {};
+          const community = communityMap[row.community_id] || communitySeed[0];
+          const name = person.full_name || 'HealthCom member';
+          return {id:row.id,author:name,handle:person.username?'@'+person.username:'@member',initials:name.slice(0,2).toUpperCase(),community:community.name,communityId:row.community_id,created:new Date(row.created_at).toLocaleString(),title:row.title,body:row.body,votes:voteCount[row.id]||0,comments:countByPost[row.id]||0,tag:community.icon};
+        });
+        setPosts(mapped);
+        setVotes((voteRows||[]).filter(v=>v.user_id===user?.id).map(v=>v.post_id));
+        setSaved((saveRows||[]).map(v=>v.post_id));
+      }
+      if (!cancelled) setLoadingFeed(false);
+    };
+    loadRemote();
+    return () => { cancelled=true; };
+  }, [user?.id]);
+
+  useEffect(() => {
+    if (!supabase || !user) { setProfile(null); return; }
+    supabase.from('profiles').select('*').eq('id',user.id).maybeSingle().then(({data})=>setProfile(data||null));
+    supabase.from('community_members').select('community_id').eq('user_id',user.id).then(({data})=>{
+      if (data) setJoined(data.map(row=>row.community_id));
+    });
+  }, [user?.id]);
 
   useEffect(() => {
     if (!toast) return;
@@ -87,13 +139,61 @@ function App() {
   }, [posts, selectedCommunity, feedMode, joined, query]);
 
   const notify = message => setToast(message);
-  const toggleJoin = id => {
+  const toggleJoin = async id => {
     const community = communitySeed.find(c => c.id === id);
-    setJoined(current => current.includes(id) ? current.filter(x => x !== id) : [...current,id]);
-    notify(joined.includes(id) ? 'You left the community.' : 'You joined ' + community?.name + '.');
+    const alreadyJoined = joined.includes(id);
+    if (supabase && user) {
+      const result = alreadyJoined
+        ? await supabase.from('community_members').delete().eq('community_id',id).eq('user_id',user.id)
+        : await supabase.from('community_members').insert({community_id:id,user_id:user.id});
+      if (result.error) return notify(result.error.message);
+    } else if (isSupabaseConfigured) return setShowAuth(true), notify('Sign in to join communities.');
+    setJoined(current => alreadyJoined ? current.filter(x => x !== id) : [...current,id]);
+    notify(alreadyJoined ? 'You left the community.' : 'You joined ' + community?.name + '.');
   };
-  const toggleVote = id => setVotes(current => current.includes(id) ? current.filter(x => x !== id) : [...current,id]);
-  const toggleSave = id => setSaved(current => current.includes(id) ? current.filter(x => x !== id) : [...current,id]);
+  const toggleVote = async id => {
+    const alreadyVoted = votes.includes(id);
+    if (supabase && user) {
+      const result = alreadyVoted
+        ? await supabase.from('post_votes').delete().eq('post_id',id).eq('user_id',user.id)
+        : await supabase.from('post_votes').insert({post_id:id,user_id:user.id,value:1});
+      if (result.error) return notify(result.error.message);
+    } else if (isSupabaseConfigured) return setShowAuth(true), notify('Sign in to vote on posts.');
+    setVotes(current => alreadyVoted ? current.filter(x => x !== id) : [...current,id]);
+  };
+  const toggleSave = async id => {
+    const alreadySaved = saved.includes(id);
+    if (supabase && user) {
+      const result = alreadySaved
+        ? await supabase.from('post_saves').delete().eq('post_id',id).eq('user_id',user.id)
+        : await supabase.from('post_saves').insert({post_id:id,user_id:user.id});
+      if (result.error) return notify(result.error.message);
+    } else if (isSupabaseConfigured) return setShowAuth(true), notify('Sign in to save posts.');
+    setSaved(current => alreadySaved ? current.filter(x => x !== id) : [...current,id]);
+  };
+  const loadComments = async postId => {
+    if (!supabase) return;
+    const {data,error}=await supabase.from('comments').select('id,body,created_at,author_id').eq('post_id',postId).eq('status','published').order('created_at');
+    if (error) return notify(error.message);
+    const ids=[...new Set((data||[]).map(c=>c.author_id))];
+    const {data:people}=ids.length?await supabase.from('profiles').select('id,full_name,username').in('id',ids):{data:[]};
+    const byId=Object.fromEntries((people||[]).map(p=>[p.id,p]));
+    setComments(current=>({...current,[postId]:(data||[]).map(c=>({...c,author:byId[c.author_id]?.full_name||'Member'}))}));
+  };
+  const submitComment = async postId => {
+    if (!commentText.trim()) return;
+    if (supabase && !user) return setShowAuth(true), notify('Sign in to comment.');
+    if (supabase) {
+      const {error}=await supabase.from('comments').insert({post_id:postId,author_id:user.id,body:commentText.trim()});
+      if (error) return notify(error.message);
+      await loadComments(postId);
+      setPosts(current=>current.map(p=>p.id===postId?{...p,comments:p.comments+1}:p));
+    } else {
+      setComments(current=>({...current,[postId]:[...(current[postId]||[]),{id:crypto.randomUUID(),author:'You',body:commentText.trim()}]}));
+      setPosts(current=>current.map(p=>p.id===postId?{...p,comments:p.comments+1}:p));
+    }
+    setCommentText('');
+  };
   const createPost = async event => {
     event.preventDefault();
     if (!postTitle.trim() || !postBody.trim()) return notify('Add a title and message before publishing.');
@@ -179,12 +279,13 @@ function App() {
         <button className="quick-composer" onClick={()=>setShowComposer(true)}><span className="avatar">HC</span><span>Share something helpful with the community...</span><Image size={18}/></button>
 
         <div className="posts-list">
+          {loadingFeed && <div className="loading-feed">Loading community conversations…</div>}
           {filteredPosts.length ? filteredPosts.map(post=><article className="post-card" key={post.id}>
             <div className="post-top"><div className="avatar">{post.initials}</div><div className="post-author"><strong>{post.author} {post.pinned && <span className="verified"><ShieldCheck size={13}/> Official</span>}</strong><span>{post.handle} · {post.created}</span></div><button className="icon-btn more-btn" onClick={()=>notify('Post options will be available soon.')}><MoreHorizontal size={20}/></button></div>
             <button className="post-community" onClick={()=>chooseCommunity(communitySeed.find(c=>c.id===post.communityId) || communitySeed[0])}>{post.tag} {post.community} <span>· Community</span></button>
             <h3>{post.title}</h3><p className="post-body">{post.body}</p>
             <div className="post-actions"><button className={votes.includes(post.id)?'voted':''} onClick={()=>toggleVote(post.id)}><ArrowBigUp size={19} fill={votes.includes(post.id)?'currentColor':'none'}/><span>{post.votes+(votes.includes(post.id)?1:0)} Helpful</span></button><button onClick={()=>setCommentingOn(commentingOn===post.id?null:post.id)}><MessageSquare size={17}/><span>{post.comments} Comments</span></button><button onClick={()=>{navigator.clipboard?.writeText(window.location.href);notify('Link copied.')}}><Share2 size={17}/><span>Share</span></button><button className={'save-action '+(saved.includes(post.id)?'saved':'')} onClick={()=>toggleSave(post.id)}><Bookmark size={17} fill={saved.includes(post.id)?'currentColor':'none'}/></button></div>
-            {commentingOn===post.id && <div className="comment-box"><input value={commentText} onChange={e=>setCommentText(e.target.value)} placeholder="Add a thoughtful comment..." onKeyDown={e=>{if(e.key==='Enter'&&commentText.trim()){notify('Comments will be saved when the comments service is connected.');setCommentText('')}}}/><button onClick={()=>{if(commentText.trim()){notify('Comments will be saved when the comments service is connected.');setCommentText('')}}}><Send size={16}/></button></div>}
+            {commentingOn===post.id && <div className="comment-panel"><div className="comment-box"><input value={commentText} onChange={e=>setCommentText(e.target.value)} placeholder="Add a thoughtful comment..." onKeyDown={e=>{if(e.key==='Enter')submitComment(post.id)}}/><button onClick={()=>submitComment(post.id)}><Send size={16}/></button></div><div className="comment-list">{(comments[post.id]||[]).map(comment=><div className="comment-item" key={comment.id}><strong>{comment.author||'Member'}</strong><span>{comment.body}</span></div>)}{supabase && !comments[post.id] && <button className="load-comments" onClick={()=>loadComments(post.id)}>Load comments</button>}</div></div>}
           </article>) : <div className="empty-state"><div>🔎</div><h3>No conversations found</h3><p>Try another search or start a new conversation.</p><button className="btn btn-primary" onClick={()=>setShowComposer(true)}>Create a post</button></div>}
         </div>
         <div className="medical-note"><ShieldCheck size={16}/><span>HealthCom is a community for learning and support, not a substitute for professional medical advice.</span></div>
