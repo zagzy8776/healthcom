@@ -404,7 +404,7 @@ function App() {
           {communitySeed.filter(c=>joined.includes(c.id)).map(c=><button key={c.id} className={'joined-item '+(selectedCommunity?.id===c.id?'selected':'')} onClick={()=>chooseCommunity(c)}><span className={'community-emoji '+c.color}>{c.icon}</span><span>{c.name}</span></button>)}
           {!joined.length && <p className="muted tiny">Join communities to see them here.</p>}
         </div>
-        <div className="sidebar-bottom"><div className="safety-mini"><ShieldCheck size={17}/><span>Kind, helpful and evidence-aware conversations make a healthier community.</span></div><p>About · Guidelines · Privacy</p><small>© 2026 HealthCom</small></div>
+        <div className="sidebar-bottom"><div className="safety-mini"><ShieldCheck size={17}/><span>Kind, helpful and evidence-aware conversations make a healthier community.</span></div><p><a href="/community-guidelines.html">Guidelines</a> · <a href="/privacy.html">Privacy</a></p><small>© 2026 HealthCom</small></div>
       </aside>
 
       <main className="feed-column">
@@ -438,7 +438,7 @@ function App() {
         <section className="right-card community-suggestions"><div className="right-card-title"><h3>Discover communities</h3><button onClick={()=>setActiveNav('Communities')}>See all</button></div>{communitySeed.slice(0,5).map(c=><div className="suggestion" key={c.id}><span className={'community-emoji '+c.color}>{c.icon}</span><div className="suggestion-info"><strong>{c.name}</strong><small>{c.members} members</small></div><button className={'join-mini '+(joined.includes(c.id)?'is-joined':'')} onClick={()=>toggleJoin(c.id)}>{joined.includes(c.id)?'✓':'+'}</button></div>)}</section>
         <section className="right-card daily-card"><div className="daily-icon"><Sparkles size={18}/></div><div className="section-kicker">A LITTLE REMINDER</div><h3>Small steps matter.</h3><p>Choose one positive, realistic habit today. Progress is built one step at a time.</p></section>
         <section className="right-card community-rules"><h3><Heart size={17}/> Our community promise</h3><ul><li>Be kind and respectful.</li><li>Share experiences, not diagnoses.</li><li>Check sources before sharing health claims.</li><li>Protect your personal information.</li></ul><button onClick={()=>notify('Community guidelines will be published with the full release.')}>Read community guidelines <span>→</span></button></section>
-        <div className="right-footer">About HealthCom · Guidelines · Privacy<br/>© 2026 HealthCom. Built for healthier connections.</div>
+        <div className="right-footer"><a href="/community-guidelines.html">Guidelines</a> · <a href="/privacy.html">Privacy</a><br/>© 2026 HealthCom. Built for healthier connections.</div>
       </aside>
     </div>
 
