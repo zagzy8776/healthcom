@@ -178,7 +178,7 @@ function App() {
       if(rolesList.includes('admin')||rolesList.includes('moderator')){
         const [{data:reports},{data:applications}]=await Promise.all([
           supabase.from('reports').select('id,post_id,comment_id,reason,status,created_at').in('status',['open','reviewing']).order('created_at',{ascending:false}).limit(100),
-          supabase.from('expert_applications').select('id,user_id,full_name,credentials,registration_number,country,status,created_at').eq('status','pending').order('created_at',{ascending:false}).limit(100)
+          rolesList.includes('admin') ? supabase.from('expert_applications').select('id,user_id,full_name,credentials,registration_number,country,status,created_at').eq('status','pending').order('created_at',{ascending:false}).limit(100) : Promise.resolve({data:[]})
         ]);
         if(!cancelled){setModerationReports(reports||[]);setExpertApplications(applications||[]);}
       }
