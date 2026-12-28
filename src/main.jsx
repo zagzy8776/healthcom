@@ -53,6 +53,8 @@ function App() {
   const [postTitle, setPostTitle] = useState('');
   const [postBody, setPostBody] = useState('');
   const [postCommunity, setPostCommunity] = useState('healthy-food');
+  const [postImage, setPostImage] = useState(null);
+  const [uploadingPost, setUploadingPost] = useState(false);
   const [commentingOn, setCommentingOn] = useState(null);
   const [commentText, setCommentText] = useState('');
   const [comments, setComments] = useState({});
@@ -88,7 +90,7 @@ function App() {
     const loadRemote = async () => {
       setLoadingFeed(true);
       const { data: rows, error } = await supabase.from('posts')
-        .select('id,author_id,community_id,title,body,created_at')
+        .select('id,author_id,community_id,title,body,image_url,created_at')
         .eq('status','published').order('created_at',{ascending:false}).limit(60);
       if (!cancelled && !error && rows) {
         const authorIds = [...new Set(rows.map(row => row.author_id))];
@@ -111,7 +113,7 @@ function App() {
           const person = peopleById[row.author_id] || {};
           const community = communityMap[row.community_id] || communitySeed[0];
           const name = person.full_name || 'HealthCom member';
-          return {id:row.id,author:name,handle:person.username?'@'+person.username:'@member',initials:name.slice(0,2).toUpperCase(),community:community.name,communityId:row.community_id,created:new Date(row.created_at).toLocaleString(),title:row.title,body:row.body,votes:Math.max(0,(voteCount[row.id]||0)-((voteRows||[]).some(v=>v.post_id===row.id && v.user_id===user?.id)?1:0)),comments:countByPost[row.id]||0,tag:community.icon};
+          return {id:row.id,author:name,handle:person.username?'@'+person.username:'@member',initials:name.slice(0,2).toUpperCase(),community:community.name,communityId:row.community_id,created:new Date(row.created_at).toLocaleString(),title:row.title,body:row.body,imageUrl:row.image_url||null,votes:Math.max(0,(voteCount[row.id]||0)-((voteRows||[]).some(v=>v.post_id===row.id && v.user_id===user?.id)?1:0)),comments:countByPost[row.id]||0,tag:community.icon};
         });
         setPosts(mapped);
         setVotes((voteRows||[]).filter(v=>v.user_id===user?.id).map(v=>v.post_id));
@@ -218,18 +220,28 @@ function App() {
       handle: user?.email ? '@' + user.email.split('@')[0] : '@guest',
       initials: (user?.user_metadata?.full_name || 'You').slice(0,2).toUpperCase(),
       community: community.name, communityId: community.id, created:'Just now',
-      title:postTitle.trim(), body:postBody.trim(), votes:0, comments:0, tag:community.icon
+      title:postTitle.trim(), body:postBody.trim(), imageUrl:null, votes:0, comments:0, tag:community.icon
     };
+    let imageUrl=null;
+    if(postImage && supabase && user){
+      setUploadingPost(true);
+      const filePath=user.id+'/'+newPost.id+'-'+postImage.name.replace(/[^a-zA-Z0-9._-]/g,'_');
+      const {error:uploadError}=await supabase.storage.from('healthcom-media').upload(filePath,postImage,{upsert:true,contentType:postImage.type});
+      if(uploadError){setUploadingPost(false);return notify(uploadError.message);}
+      imageUrl=supabase.storage.from('healthcom-media').getPublicUrl(filePath).data.publicUrl;
+    } else if(postImage && !supabase) return notify('Connect Supabase before uploading images.');
     if (supabase) {
       const { error } = await supabase.from('posts').insert({
         id:newPost.id, author_id:user.id, community_id:community.id,
-        title:newPost.title, body:newPost.body
+        title:newPost.title, body:newPost.body, image_url:imageUrl
       });
+      setUploadingPost(false);
       if (error) return notify(error.message);
     }
+    newPost.imageUrl=imageUrl;
     setPosts(current => [newPost,...current]);
     setJoined(current => current.includes(community.id) ? current : [...current,community.id]);
-    setPostTitle(''); setPostBody(''); setShowComposer(false); setSelectedCommunity(null); setFeedMode('Worldwide');
+    setPostTitle(''); setPostBody(''); setPostImage(null); setShowComposer(false); setSelectedCommunity(null); setFeedMode('Worldwide');
     notify('Your post is live in the worldwide feed.');
   };
 
@@ -328,7 +340,7 @@ function App() {
           {filteredPosts.length ? filteredPosts.map(post=><article className="post-card" key={post.id}>
             <div className="post-top"><div className="avatar">{post.initials}</div><div className="post-author"><strong>{post.author} {post.pinned && <span className="verified"><ShieldCheck size={13}/> Official</span>}</strong><span>{post.handle} · {post.created}</span></div><button className="icon-btn more-btn" aria-label="Report post" title="Report post" onClick={()=>reportPost(post.id)}><MoreHorizontal size={20}/></button></div>
             <button className="post-community" onClick={()=>chooseCommunity(communitySeed.find(c=>c.id===post.communityId) || communitySeed[0])}>{post.tag} {post.community} <span>· Community</span></button>
-            <h3>{post.title}</h3><p className="post-body">{post.body}</p>
+            <h3>{post.title}</h3><p className="post-body">{post.body}</p>{post.imageUrl && <img className="post-image" src={post.imageUrl} alt="Image shared in this community post" loading="lazy"/>}
             <div className="post-actions"><button className={votes.includes(post.id)?'voted':''} onClick={()=>toggleVote(post.id)}><ArrowBigUp size={19} fill={votes.includes(post.id)?'currentColor':'none'}/><span>{post.votes+(votes.includes(post.id)?1:0)} Helpful</span></button><button onClick={()=>{const next=commentingOn===post.id?null:post.id;setCommentingOn(next);if(next && supabase)loadComments(post.id)}}><MessageSquare size={17}/><span>{post.comments} Comments</span></button><button onClick={()=>{navigator.clipboard?.writeText(window.location.href);notify('Link copied.')}}><Share2 size={17}/><span>Share</span></button><button className={'save-action '+(saved.includes(post.id)?'saved':'')} onClick={()=>toggleSave(post.id)}><Bookmark size={17} fill={saved.includes(post.id)?'currentColor':'none'}/></button></div>
             {commentingOn===post.id && <div className="comment-panel"><div className="comment-box"><input value={commentText} onChange={e=>setCommentText(e.target.value)} placeholder="Add a thoughtful comment..." onKeyDown={e=>{if(e.key==='Enter')submitComment(post.id)}}/><button onClick={()=>submitComment(post.id)}><Send size={16}/></button></div><div className="comment-list">{(comments[post.id]||[]).map(comment=><div className="comment-item" key={comment.id}><strong>{comment.author||'Member'}</strong><span>{comment.body}</span></div>)}{supabase && !comments[post.id] && <button className="load-comments" onClick={()=>loadComments(post.id)}>Load comments</button>}</div></div>}
           </article>) : <div className="empty-state"><div>🔎</div><h3>No conversations found</h3><p>Try another search or start a new conversation.</p><button className="btn btn-primary" onClick={()=>setShowComposer(true)}>Create a post</button></div>}
@@ -350,7 +362,7 @@ function App() {
 
     {showNotifications && <div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setShowNotifications(false)}}><section className="modal auth-modal"><div className="modal-header"><div><span className="section-kicker">YOUR ACTIVITY</span><h2>Notifications</h2><p>Updates about your posts and messages.</p></div><button className="icon-btn" onClick={()=>setShowNotifications(false)}><X/></button></div><div className="notification-list">{notificationRows.length?notificationRows.map(n=><article className="notification-item" key={n.id}><span className="notification-dot">{n.kind==='message'?'✉':'•'}</span><div><strong>{n.title}</strong><p>{n.body}</p><small>{new Date(n.created_at).toLocaleString()}</small></div></article>):<div className="empty-state"><div>🔔</div><h3>You’re all caught up</h3><p>New activity will show here.</p></div>}</div></section></div>}
 
-    {showComposer && <div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setShowComposer(false)}}><section className="modal"><div className="modal-header"><div><span className="section-kicker">START A CONVERSATION</span><h2>Create a post</h2></div><button className="icon-btn" onClick={()=>setShowComposer(false)}><X/></button></div><form onSubmit={createPost}><label>Community<select value={postCommunity} onChange={e=>setPostCommunity(e.target.value)}>{communitySeed.map(c=><option value={c.id} key={c.id}>{c.icon} {c.name}</option>)}</select></label><label>Post title<input value={postTitle} onChange={e=>setPostTitle(e.target.value)} placeholder="What would you like to talk about?" maxLength={180} required/></label><label>Your message<textarea value={postBody} onChange={e=>setPostBody(e.target.value)} placeholder="Share a question, helpful tip or personal experience..." rows={5} required/></label><div className="composer-safety"><ShieldCheck size={16}/> Please avoid sharing private medical details or presenting personal experiences as medical advice.</div><div className="modal-footer"><button type="button" className="btn btn-outline" onClick={()=>setShowComposer(false)}>Cancel</button><button className="btn btn-primary" type="submit">Publish post <Send size={16}/></button></div></form></section></div>}
+    {showComposer && <div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setShowComposer(false)}}><section className="modal"><div className="modal-header"><div><span className="section-kicker">START A CONVERSATION</span><h2>Create a post</h2></div><button className="icon-btn" onClick={()=>setShowComposer(false)}><X/></button></div><form onSubmit={createPost}><label>Community<select value={postCommunity} onChange={e=>setPostCommunity(e.target.value)}>{communitySeed.map(c=><option value={c.id} key={c.id}>{c.icon} {c.name}</option>)}</select></label><label>Post title<input value={postTitle} onChange={e=>setPostTitle(e.target.value)} placeholder="What would you like to talk about?" maxLength={180} required/></label><label>Your message<textarea value={postBody} onChange={e=>setPostBody(e.target.value)} placeholder="Share a question, helpful tip or personal experience..." rows={5} required/></label><label>Attach an image (optional)<input type="file" accept="image/png,image/jpeg,image/webp,image/gif" onChange={e=>setPostImage(e.target.files?.[0]||null)}/>{postImage && <small>{postImage.name} · {(postImage.size/1024/1024).toFixed(1)} MB</small>}</label><div className="composer-safety"><ShieldCheck size={16}/> Please avoid sharing private medical details or presenting personal experiences as medical advice.</div><div className="modal-footer"><button type="button" className="btn btn-outline" onClick={()=>setShowComposer(false)}>Cancel</button><button className="btn btn-primary" type="submit" disabled={uploadingPost}>{uploadingPost?'Uploading…':'Publish post'} <Send size={16}/></button></div></form></section></div>}
 
     {showProfile && user && <div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setShowProfile(false)}}><section className="modal auth-modal"><div className="modal-header"><div><span className="section-kicker">YOUR HEALTHCOM ACCOUNT</span><h2>Your profile</h2><p>Choose what other community members see about you.</p></div><button className="icon-btn" onClick={()=>setShowProfile(false)}><X/></button></div><form onSubmit={saveProfile}><label>Display name<input value={profileName} onChange={e=>setProfileName(e.target.value)} maxLength={80} required/></label><label>About you<textarea value={profileBio} onChange={e=>setProfileBio(e.target.value)} maxLength={280} rows={4} placeholder="A little about your interests (avoid private health details)."/></label><div className="modal-footer"><button type="button" className="btn btn-outline" onClick={signOut}><LogOut size={15}/> Sign out</button><button className="btn btn-primary" type="submit">Save profile</button></div></form></section></div>}
 
